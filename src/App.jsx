@@ -53,13 +53,24 @@ export default function App() {
   const [tab, setTab] = useState('pre');
   const [sub, setSub] = useState('econ');
   const [quizActive, setQuizActive] = useState(false);
-  const [order, setOrder] = useState(() => load('nb_order', null));
-  const [scores, setScores] = useState(() => load('nb_scores', { pre: null, post: null }));
+  // ลำดับคงที่: ทำแบบทดสอบก่อนเรียนก่อนเสมอ (ไม่ให้เลือกแล้ว)
+  const order = 'pre';
+  const setOrder = () => {};
+  // คะแนนแยกตามนักเรียนแต่ละคน (ไม่ปนกันระหว่างบัญชี)
+  const [allScores, setAllScores] = useState(() => load('nb_scores_all', {}));
+  const userKey = user ? `${user.name}|${user.cls}|${user.no}` : '';
+  const scores = allScores[userKey] ?? { pre: null, post: null };
+  const setScores = (updater) =>
+    setAllScores((prev) => {
+      const cur = prev[userKey] ?? { pre: null, post: null };
+      const next = typeof updater === 'function' ? updater(cur) : updater;
+      return { ...prev, [userKey]: next };
+    });
   const [saved, setSaved] = useState(() => load('nb_saved', null));
 
   useEffect(() => localStorage.setItem('nb_user', JSON.stringify(user)), [user]);
   useEffect(() => localStorage.setItem('nb_order', JSON.stringify(order)), [order]);
-  useEffect(() => localStorage.setItem('nb_scores', JSON.stringify(scores)), [scores]);
+  useEffect(() => localStorage.setItem('nb_scores_all', JSON.stringify(allScores)), [allScores]);
   useEffect(() => localStorage.setItem('nb_saved', JSON.stringify(saved)), [saved]);
 
   // โหลดคะแนนจาก Supabase เมื่อมีผู้ใช้ที่ล็อกอินแล้ว
@@ -75,8 +86,9 @@ export default function App() {
       .then(({ data, error }) => {
         if (cancelled || error || !data) return;
         data.forEach((r) => savedKeys.current.add(`${user.id}:${r.test}`));
-        setScores((prev) => {
-          const next = { ...prev };
+        // ฐานข้อมูลเป็นค่าจริง: ใช้เฉพาะที่มีในฐานข้อมูล ที่เหลือเป็นยังไม่ทำ
+        setScores(() => {
+          const next = { pre: null, post: null };
           data.forEach((r) => {
             next[r.test] = r.score;
           });

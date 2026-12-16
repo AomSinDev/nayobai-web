@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ECON, PROBLEMS, SLIDES, EXTRA, PRE_QUIZ, POST_QUIZ, GAME_PAIRS } from './data.js';
+import { supabase } from './supabase.js';
 
 const TABS = [
   ['pre', '📝', 'แบบทดสอบก่อนเรียน'],
@@ -60,6 +61,55 @@ export default function App() {
   useEffect(() => localStorage.setItem('nb_order', JSON.stringify(order)), [order]);
   useEffect(() => localStorage.setItem('nb_scores', JSON.stringify(scores)), [scores]);
   useEffect(() => localStorage.setItem('nb_saved', JSON.stringify(saved)), [saved]);
+
+  // โหลดคะแนนจาก Supabase เมื่อมีผู้ใช้ที่ล็อกอินแล้ว
+  const savedKeys = useRef(new Set());
+
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    let cancelled = false;
+    supabase
+      .from('attempts')
+      .select('test, score')
+      .eq('student_id', user.id)
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+        data.forEach((r) => savedKeys.current.add(`${user.id}:${r.test}`));
+        setScores((prev) => {
+          const next = { ...prev };
+          data.forEach((r) => {
+            next[r.test] = r.score;
+          });
+          return next;
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  // บันทึกคะแนนลง Supabase เมื่อทำแบบทดสอบเสร็จ
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    ['pre', 'post'].forEach((t) => {
+      const key = `${user.id}:${t}`;
+      if (scores[t] === null || savedKeys.current.has(key)) return;
+      savedKeys.current.add(key);
+      const total = t === 'pre' ? PRE_QUIZ.length : POST_QUIZ.length;
+      supabase
+        .from('attempts')
+        .upsert(
+          { student_id: user.id, test: t, score: scores[t], total },
+          { onConflict: 'student_id,test' }
+        )
+        .then(({ error }) => {
+          if (error) {
+            console.error(error);
+            savedKeys.current.delete(key);
+          }
+        });
+    });
+  }, [scores, user?.id]);
 
   if (!user) return <Login onLogin={setUser} />;
 
@@ -187,12 +237,39 @@ function Stepper({ active }) {
 /* ======================= Login ======================= */
 function Login({ onLogin }) {
   const [form, setForm] = useState({ name: '', cls: '', no: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const ready = form.name.trim() && form.cls.trim() && form.no.trim();
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
-    if (!ready) return;
-    onLogin({ name: form.name.trim(), cls: form.cls.trim(), no: form.no.trim() });
+    if (!ready || busy) return;
+    const u = { name: form.name.trim(), cls: form.cls.trim(), no: form.no.trim() };
+
+    // ยังไม่ได้ตั้งค่า Supabase ให้เข้าใช้งานแบบเก็บในเบราว์เซอร์
+    if (!supabase) {
+      onLogin({ ...u, id: null });
+      return;
+    }
+
+    setBusy(true);
+    setErr('');
+    const { data, error } = await supabase
+      .from('students')
+      .upsert(
+        { full_name: u.name, class_name: u.cls, student_no: u.no },
+        { onConflict: 'full_name,class_name,student_no' }
+      )
+      .select('id')
+      .single();
+    setBusy(false);
+
+    if (error) {
+      setErr('เชื่อมฐานข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง');
+      console.error(error);
+      return;
+    }
+    onLogin({ ...u, id: data.id });
   }
 
   return (
@@ -215,7 +292,8 @@ function Login({ onLogin }) {
           </label>
         ))}
 
-        <button className="btn primary wide" disabled={!ready} type="submit">
+        {err && <p className="error">{err}</p>}
+        <button className="btn primary wide" disabled={!ready || busy} type="submit">
           เข้าสู่บทเรียน 🚀
         </button>
       </form>

@@ -215,6 +215,14 @@ h4 { font-size: 17px; margin-bottom: 6px; }
 }
 .field input:focus { border-color: #3b82f6; }
 .login-card .btn { margin-top: 22px; }
+.error {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 14px;
+}
 
 /* ---------- Order chooser ---------- */
 .order-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
